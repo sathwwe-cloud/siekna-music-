@@ -24,8 +24,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -e
+          echo "Installing Android SDK packages..."
+          yes | sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
