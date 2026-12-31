@@ -1,0 +1,118 @@
+
+name: Build SIEKNA MUSIC SN APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build SIEKNA Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11'
+
+      - name: Check and Extract V18 ZIP
+        shell: bash
+        run: |
+          set -e
+
+          ZIP=$(find . -maxdepth 1 -type f \
+            -iname 'SIEKNA_MUSIC_SN_V18_REVERB_AUTOADD_FIX.zip' \
+            | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: V18 ZIP not found"
+            ls -lah
+            exit 1
+          fi
+
+          mkdir -p www
+
+          python3 - "$ZIP" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              files = z.namelist()
+              html = next(
+                  (f for f in files if f.endswith('/index.html')),
+                  None
+              )
+              if html is None:
+                  raise SystemExit("index.html missing")
+
+              prefix = html.rsplit('/', 1)[0] + '/'
+
+              for f in files:
+                  if f.endswith('/'):
+                      continue
+                  relative = f[len(prefix):] if f.startswith(prefix) else f
+                  if not relative or relative.startswith('/') or '..' in Path(relative).parts:
+                      continue
+                  dest = Path('www') / relative
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(f))
+
+          if not Path('www/index.html').is_file():
+              raise SystemExit("www/index.html missing")
+
+          print("V18 HTML extracted successfully")
+          PY
+
+      - name: Create Capacitor Project
+        shell: bash
+        run: |
+          set -e
+          mkdir -p android-wrapper
+          cd android-wrapper
+
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+          cd ..
+          cp -r www android-wrapper/www
+
+          cd android-wrapper
+          npx cap init "SIEKNA MUSIC SN" "com.siekna.music.sn" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          gradle --no-daemon \
+            -p android-wrapper/android \
+            assembleDebug
+
+      - name: Upload SIEKNA APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIEKNA-MUSIC-SN-APK
+          path: android-wrapper/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
